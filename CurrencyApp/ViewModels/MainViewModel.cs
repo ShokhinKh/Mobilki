@@ -9,7 +9,8 @@ public class MainViewModel : BindableObject
 {
     readonly RateService service = new();
     CancellationTokenSource? request;
-    Rates? rates;
+    string rateDate = "";
+    public bool Ready { get; private set; }
     bool updating;
     bool fromLeft;
     DateTime selectedDate;
@@ -29,9 +30,13 @@ public class MainViewModel : BindableObject
         Refresh = new Command(async () => await Load());
 
         string saved = Preferences.Get("rates", "");
-        if (saved.Length > 0)
+        if (saved.Length > 0 && Preferences.Get("savedDay", "") == DayKey)
         {
-            try { Apply(JsonSerializer.Deserialize<Rates>(saved)!); }
+            try
+            {
+                var cached = JsonSerializer.Deserialize<Rates>(saved);
+                if (cached != null) Apply(cached);
+            }
             catch (JsonException) { Preferences.Remove("rates"); }
         }
         _ = Load();
@@ -45,6 +50,8 @@ public class MainViewModel : BindableObject
             if (selectedDate == value.Date) return;
             selectedDate = value.Date;
             Preferences.Set("date", selectedDate);
+            Ready = false;
+            OnPropertyChanged(nameof(Ready));
             OnPropertyChanged();
             _ = Load();
         }
@@ -98,31 +105,46 @@ public class MainViewModel : BindableObject
         }
     }
 
-    public string Quote => first == null || second == null ? "" :
-        $"1 {first.CharCode} = {first.Rate / second.Rate:0.########} {second.CharCode}";
+    public string Quote { get; private set; } = "";
+
+    // Сначала переводим сумму в рубли, затем в нужную валюту.
+    string ConvertAmount(string text, Currency source, Currency target)
+    {
+        text = text.Trim().Replace(',', '.');
+        if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint,
+                              CultureInfo.InvariantCulture, out decimal amount))
+            return "";
+
+        try
+        {
+            decimal result = amount * source.Rate / target.Rate;
+            return result.ToString("0.########");
+        }
+        catch (OverflowException) { return ""; }
+    }
 
     void Calculate()
     {
+        if (first == null || second == null) return;
+
         updating = true;
-        string input = fromLeft ? left : right;
-        string result = "";
-        if (first != null && second != null)
+        if (fromLeft)
         {
-            decimal rate = fromLeft ? first.Rate / second.Rate : second.Rate / first.Rate;
-            if (decimal.TryParse(input.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
-                CultureInfo.InvariantCulture, out decimal amount))
-            {
-                try { result = (amount * rate).ToString("0.########"); }
-                catch (OverflowException) { result = ""; }
-            }
-            Preferences.Set("first", first.CharCode);
-            Preferences.Set("second", second.CharCode);
+            right = ConvertAmount(left, first, second);
+            OnPropertyChanged(nameof(Right));
         }
-        if (fromLeft) right = result;
-        else left = result;
-        OnPropertyChanged(fromLeft ? nameof(Right) : nameof(Left));
+        else
+        {
+            left = ConvertAmount(right, second, first);
+            OnPropertyChanged(nameof(Left));
+        }
+
+        Quote = $"1 {first.CharCode} = {first.Rate / second.Rate:0.########} {second.CharCode}";
         OnPropertyChanged(nameof(Quote));
         updating = false;
+
+        Preferences.Set("first", first.CharCode);
+        Preferences.Set("second", second.CharCode);
         Preferences.Set("left", left);
         Preferences.Set("right", right);
         Preferences.Set("fromLeft", fromLeft);
@@ -131,7 +153,7 @@ public class MainViewModel : BindableObject
     void Apply(Rates data)
     {
         updating = true;
-        rates = data;
+
         Currencies = data.Valute.Values.OrderBy(c => c.CharCode).ToList();
         first = data.Valute.GetValueOrDefault(Preferences.Get("first", "RUB")) ?? data.Valute["RUB"];
         second = data.Valute.GetValueOrDefault(Preferences.Get("second", "USD")) ?? Currencies[0];
@@ -139,6 +161,18 @@ public class MainViewModel : BindableObject
         OnPropertyChanged(nameof(First));
         OnPropertyChanged(nameof(Second));
         Calculate();
+        Ready = true;
+        OnPropertyChanged(nameof(Ready));
+        rateDate = data.Date.ToString("dd.MM.yyyy");
+        ShowStatus($"Курс за {rateDate}");
+    }
+
+    string DayKey => RateService.Weekday(selectedDate).ToString("yyyyMMdd");
+
+    void ShowStatus(string message)
+    {
+        Status = message;
+        OnPropertyChanged(nameof(Status));
     }
 
     async Task Load()
@@ -146,27 +180,29 @@ public class MainViewModel : BindableObject
         request?.Cancel();
         var current = new CancellationTokenSource();
         request = current;
-        Status = rates == null ? "Загрузка…" : $"Загрузка… Пока показан курс за {rates.Date:dd.MM.yyyy}";
-        OnPropertyChanged(nameof(Status));
+        if (!Ready) ShowStatus("Загрузка…");
+
         try
         {
             var data = await service.Load(selectedDate, current.Token);
             if (current.IsCancellationRequested) return;
+
             Apply(data);
             Preferences.Set("rates", JsonSerializer.Serialize(data));
-            Status = $"Курс за {data.Date:dd.MM.yyyy}";
+            Preferences.Set("savedDay", DayKey);
         }
         catch (Exception)
         {
             if (current.IsCancellationRequested) return;
-            Status = rates == null ? "Не удалось получить курсы. Повторите загрузку." :
-                $"Не удалось обновить. Сохранённый курс за {rates.Date:dd.MM.yyyy}";
+            if (Ready)
+                ShowStatus("Сохранённый курс за " + rateDate);
+            else
+                ShowStatus("Не удалось загрузить курс. Проверь интернет и повтори запрос.");
         }
         finally
         {
             if (request == current) request = null;
             current.Dispose();
         }
-        OnPropertyChanged(nameof(Status));
     }
 }

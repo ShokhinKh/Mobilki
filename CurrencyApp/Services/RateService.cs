@@ -8,16 +8,26 @@ public class RateService
 {
     static readonly HttpClient client = new() { Timeout = TimeSpan.FromSeconds(15) };
 
+    // По условию практики на выходных используем пятничный курс.
+    public static DateTime Weekday(DateTime date)
+    {
+        if (date.DayOfWeek == DayOfWeek.Saturday) return date.AddDays(-1);
+        if (date.DayOfWeek == DayOfWeek.Sunday) return date.AddDays(-2);
+        return date;
+    }
+
     public async Task<Rates> Load(DateTime date, CancellationToken token)
     {
+        date = Weekday(date);
         while (date >= new DateTime(1992, 7, 1))
         {
-            string url = $"https://www.cbr-xml-daily.ru/archive/{date:yyyy'/'MM'/'dd}/daily_json.js";
+            string day = date.ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture);
+            string url = $"https://www.cbr-xml-daily.ru/archive/{day}/daily_json.js";
             using var response = await client.GetAsync(url, token);
 
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
-                date = date.AddDays(-1);
+                date = Weekday(date.AddDays(-1));
                 await Task.Delay(350, token);
                 continue;
             }
