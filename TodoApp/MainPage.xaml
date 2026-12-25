@@ -1,0 +1,82 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+
+<ContentPage
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="TodoApp.MainPage"
+    x:Name="MyPage"
+    Title="Список задач">
+
+    <Grid Padding="20"
+          RowDefinitions="Auto,*"
+          RowSpacing="20">
+
+        <Grid Grid.Row="0"
+              ColumnDefinitions="*,Auto"
+              ColumnSpacing="10">
+
+            <Entry Grid.Column="0"
+                   Placeholder="Введите задачу"
+                   Text="{Binding NewTask, Mode=TwoWay}" />
+
+            <Button Grid.Column="1"
+                    Text="Добавить"
+                    Command="{Binding AddCommand}" />
+
+        </Grid>
+
+        <CollectionView Grid.Row="1"
+                        ItemsSource="{Binding Tasks}">
+
+            <CollectionView.ItemTemplate>
+
+                <DataTemplate>
+
+                    <Grid ColumnDefinitions="Auto,*,Auto"
+                          ColumnSpacing="10"
+                          Padding="5">
+
+                        <CheckBox Grid.Column="0"
+                                  IsChecked="{Binding IsDone,
+                                              Mode=TwoWay}" />
+
+                        <Label Grid.Column="1"
+                               Text="{Binding Title}"
+                               FontSize="18"
+                               VerticalOptions="Center">
+
+                            <Label.Triggers>
+
+                                <DataTrigger TargetType="Label"
+                                             Binding="{Binding IsDone}"
+                                             Value="True">
+
+                                    <Setter Property="TextDecorations"
+                                            Value="Strikethrough" />
+
+                                    <Setter Property="TextColor"
+                                            Value="Gray" />
+
+                                </DataTrigger>
+
+                            </Label.Triggers>
+
+                        </Label>
+
+                        <Button Grid.Column="2"
+                                Text="Удалить"
+                                Command="{Binding Source={x:Reference MyPage},
+                                          Path=BindingContext.DeleteCommand}"
+                                CommandParameter="{Binding .}" />
+
+                    </Grid>
+
+                </DataTemplate>
+
+            </CollectionView.ItemTemplate>
+
+        </CollectionView>
+
+    </Grid>
+
+</ContentPage>
